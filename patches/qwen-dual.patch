@@ -1,0 +1,38 @@
+--- a/terminal/serve/server_dual.py
++++ b/terminal/serve/server_dual.py
+@@ -1522,6 +1522,8 @@
+                 keys += " image=" + ling32_kind.encode_path(p)
+             return keys
+         keys = ""
++        if "_think_end" in sampling:
++            keys += f" think_end_id={int(sampling['_think_end'])} answer_temp={float(sampling['_answer_temp'])!r}"
+         raw = sampling.get("_hy4_flash_raw")
+         if raw is not None:
+             reuse, ignore = raw
+@@ -6540,6 +6542,13 @@
+                             # keeps the checkpoint the first pass saved at the end of the prompt the client sends back next
+                             # (STRATA_INKLING_PROMPT_CKPT=0: no pass saves one: for an exactness A/B against an engine that has none)
+                             pass_sampling = {**(pass_sampling or {}), KEEP_CKPT_KEY: True}
++                        # Enforce the profile even when the client sends a single temperature.
++                        # A forced tool continuation or a budget wrap starts directly at answer temperature.
++                        pass_sampling = dict(pass_sampling or {}, temperature=self.answer_temp)
++                        if (thinking and parser.state == "reasoning" and not wraps
++                                and parser.buf != THINK_END and not close_retried):
++                            pass_sampling.update(_think_end=248069, _answer_temp=self.answer_temp,
++                                                 temperature=self.think_temp)
+                         pass_n += 1
+                         if emb and self.inkling:
+                             self.engine.picture_allow_s = float(getattr(self.embeddings, "inkling_allow", 0.0) or 0.0)   # #7043 (read once by generate)
+@@ -10055,6 +10064,12 @@
+                   model_name=default_model_name(cfg), vision=vision,
+                   sampling_defaults=sampling_defaults,
+                   fit_max_tokens=a.fit_max_tokens or (not a.no_fit_max_tokens and cfg.get("fit_max_tokens") is not False))
++    # This entry point serves only the two Qwen4 Abliterated profiles.
++    svc.think_temp = float(cfg["thinking_temperature"])
++    svc.answer_temp = float(cfg["sampling"]["temperature"])
++    if tok.encode(THINK_END, parse_special=True) != [248069] or not (svc.think_temp > 0 and svc.answer_temp > 0):
++        ap.error("Expected Qwen4 thinking end marker and positive dual temperatures")
++    print(f"[strata] dual temperature thinking={svc.think_temp:g} answer={svc.answer_temp:g}", flush=True)
+     svc.launch_attestation = launch_attestation
+     if cfg.get("arch") == "hy4-flash" and "--vision-shard" in cfg.get("args", []) and a.engine == "strata":
+         svc.vision = Hy4FlashPictures(tmp_dir=Path(cfg["log"]).parent / "hy4-flash-pictures" if cfg.get("log") else None)

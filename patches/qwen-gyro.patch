@@ -1,0 +1,71 @@
+diff --git a/engine/src/program/generate.cpp b/engine/src/program/generate.cpp
+--- a/engine/src/program/generate.cpp
++++ b/engine/src/program/generate.cpp
+@@ -27102,6 +27102,8 @@
+             // hold=N:ID (the server's thinking budget, GEN only): end the request after N emitted tokens unless token ID
+             // (</think>) came first, with the session at exactly what was emitted (serve_hold_remaining); DONE says "hold".
+             // Absent = as before.  An older engine skips the key (unknown keys are skipped), and says no "hold" in READY.
++            int think_end_id = -1;
++            float answer_temp = -1.f;
+             long long req_hold_n = -1, req_hold_id = -1;
+             // tuning keys (setup's calibration measures settings without restarting the engine): the PCIe share of
+             // the missed experts and the draft-probability floor, for this request only
+@@ -27150,6 +27152,8 @@
+                             if (ie != he + 1 && *ie == '\0' && hid >= 0) { req_hold_n = hn; req_hold_id = hid; }
+                         }
+                     }
++                    else if (key == "think_end_id") think_end_id = std::atoi(tok.c_str() + eq + 1);
++                    else if (key == "answer_temp") answer_temp = fv;
+                     else if (key == "temperature") req_temperature = fv;
+                     else if (key == "top_p") req_top_p = fv;
+                     else if (key == "top_k") req_top_k = std::atoi(tok.c_str() + eq + 1);
+@@ -31317,6 +31321,13 @@
+                 std::printf("ERR %s\n", err.c_str());
+                 return 1;
+             }
++            bool in_thinking = think_end_id >= 0 && answer_temp > 0;
++            if (in_thinking && (pipe || o.batch || req_df2 || !use_mtp || req_sp.greedy)) {
++                std::printf("ERR dual temperature requires single GPU serial MTP sampling\n");
++                continue;
++            }
++            std::fprintf(stderr,"[phase] begin prompt=%lld phase=%s temp=%.3f\n",
++                         (long long)n, in_thinking ? "think" : "output", req_sp.temperature);
+             ver.set_sampling(req_sp);
+             if (pipe) ver_b.set_sampling(req_sp);   // (reaches the later stage's odd verifier)
+             struct DirectSlotDraftSamplingGuard {
+@@ -34827,6 +34838,17 @@
+                     if (!ver.window_logprobs(fol_tg.data(), a + 1, p, 248046, fol_lp, fe))
+                         std::fprintf(stderr, "strata serve: STRATA_FOLLOW_LOGPOS: %s\n", fe.c_str());
+                 }
++                // Do not accept ANY speculative answer token sampled before the temperature change.
++                // For a merged first window only the last row is a generated token.
++                if (in_thinking && !merged) {
++                    for (int j=0; j<=a; ++j) {
++                        if (outv[(size_t)j] == think_end_id) {
++                            if (j<a) std::fprintf(stderr, "[phase] dropped=%d\n", a-j);
++                            a=j;
++                            break;
++                        }
++                    }
++                }
+                 // A merged window contains prompt rows: every one must still be committed.
+                 // Otherwise do not cache accepted rows whose outputs this request cannot emit.
+                 if ((stop_bound || hold_on) && !merged)
+@@ -34974,6 +34996,17 @@
+                         }
+                     }
+                     emit_token(outv[(size_t) i]);
++                    if (in_thinking && outv[(size_t)i] == think_end_id) {
++                        in_thinking=false;
++                        req_sp.temperature=answer_temp;
++                        ver.set_sampling(req_sp);
++                        active_mtp().set_draft_sampling(req_sp);
++                        std::fprintf(stderr, "[phase] close pos=%lld id=%d next_temp=%.3f\n",
++                                     (long long)produced_n+1, think_end_id,req_sp.temperature);
++                    }
++                    if (outv[(size_t)i] == 248058)
++                        std::fprintf(stderr,"[phase] tool_open pos=%lld temp=%.3f\n",
++                                     (long long)produced_n+1,req_sp.temperature);
+                     if (hold_on && (int64_t) outv[(size_t) i] == req_hold_id) hold_on = false;
+                     if (dump_on) dump_ids.push_back(outv[(size_t) i]);
+                     if (req_logprobs >= 0) emit_lp_line(ver, i, outv[(size_t) i]);

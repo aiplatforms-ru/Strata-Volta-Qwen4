@@ -1,0 +1,34 @@
+diff --git a/terminal/serve/server.py b/terminal/serve/server.py
+--- a/terminal/serve/server.py
++++ b/terminal/serve/server.py
+@@ -4637,7 +4637,7 @@
+             if eos is not None:
+                 self.stop_ids = {int(eos)}
+         import serve.frontend as _frontend
+-        _frontend.use_family(family)
++        _frontend.use_family(family, model_arch=self.model_arch)
+ 
+     _force_text = None
+ 
+diff --git a/terminal/serve/frontend.py b/terminal/serve/frontend.py
+--- a/terminal/serve/frontend.py
++++ b/terminal/serve/frontend.py
+@@ -209,7 +209,7 @@
+ _FAMILY: str | None = None
+ 
+ 
+-def use_family(family: str | None) -> None:
++def use_family(family: str | None, *, model_arch: str | None = None) -> None:
+     """The reasoning-effort words of the model family this server runs (module state, like ENV_TO_USER): Qwen, Hy4-Flash, or Inkling-2-Mini."""
+     global _FAMILY, _OFF_KWARGS
+     _FAMILY = family
+@@ -227,6 +227,9 @@
+         EFFORT.update(inkling_dialect.EFFORT)
+         return
+     EFFORT.update(_EFFORT_QWEN)
++    if model_arch == "qwen4exp":
++        # Qwen4 has distinct high and xhigh modes. Medium is the legacy client spelling.
++        EFFORT.update(high="high", medium="high")
+ 
+ 
+ def effort_kwargs(value) -> dict:
