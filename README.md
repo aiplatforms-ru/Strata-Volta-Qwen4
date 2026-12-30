@@ -73,6 +73,14 @@ curl -fsS http://127.0.0.1:8010/v1/chat/completions \
   -d '{"model":"qwen4-volta","messages":[{"role":"user","content":"Write a Python gcd function."}],"max_tokens":512}'
 ```
 
+## Frontend tests without model weights
+
+Run from the repository root with the virtual environment active. 26 message and tool formatting tests passed.
+
+```bash
+(cd work/src/qwen-api/terminal && python -B -m unittest serve.test_frontend)
+```
+
 <a id="bench"></a>
 ## Reference results
 
